@@ -49,6 +49,13 @@ class BatchInferenceRequest(BaseModel):
             ]
         },
     )
+    mode: Optional[str] = Field(
+        default="live",
+        description="Request mode: 'sandbox' or 'live'",
+    )
+
+    class Config:
+        extra = "allow"
 
 
 class BatchInferenceResponse(BaseModel):

@@ -56,3 +56,24 @@ def log_inference_batch(
     with _LOG_LOCK:
         with open(log_file, "a", encoding="utf-8") as f:
             f.write(payload)
+
+def get_labels_file_path() -> str:
+    log_dir = os.getenv("INFERENCE_LOG_DIR", "logs")
+    return os.path.join(log_dir, "ground_truth_labels.jsonl")
+
+
+def log_labels_payload(payload: Dict[str, Any]) -> None:
+    """Salva i payload di ground-truth ricevuti su POST /labels in modalita live."""
+    if os.getenv("DISABLE_INFERENCE_LOGGING", "false").lower() == "true":
+        return
+
+    labels_file = get_labels_file_path()
+    os.makedirs(os.path.dirname(labels_file), exist_ok=True)
+
+    entry = {
+        "received_at": datetime.now(timezone.utc).isoformat(),
+        "payload": payload,
+    }
+    with _LOG_LOCK:
+        with open(labels_file, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, default=str) + "\n")

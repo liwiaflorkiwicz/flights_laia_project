@@ -33,8 +33,12 @@ jobs:
 
       - name: Verify API Health Endpoint
         run: |
-          sleep 5
-          curl -f http://localhost:8000/health
+          for i in {1..30}; do
+            curl -sf http://localhost:8080/health | grep -q '"model_loaded":"True"' && exit 0
+            sleep 5
+          done
+          docker logs flight_api_prod
+          exit 1
 
       - name: Cleanup old Docker images
         if: always()

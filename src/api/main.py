@@ -1,17 +1,17 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Dict
-from fastapi import FastAPI, HTTPException, status
-from fastapi.responses import RedirectResponse
+from typing import Any, Dict
+
 import joblib
-import pandas as pd
-import os
 import mlflow
 import mlflow.sklearn
+import pandas as pd
+from fastapi import FastAPI, HTTPException, status
+from fastapi.responses import RedirectResponse
 
 from src.api.schemas import BatchInferenceRequest, BatchInferenceResponse
-from contextlib import asynccontextmanager
-from src.monitoring.logger import log_inference_batch
+from src.monitoring.logger import log_inference_batch, log_labels_payload
 
 # paths and variables
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +23,7 @@ LOCAL_MODEL_PATH = os.getenv("LOCAL_MODEL_PATH")  # only for CI testing
 
 model_pipeline = None
 load_error = None
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -89,25 +90,27 @@ def classify_flights(payload: BatchInferenceRequest) -> BatchInferenceResponse:
     if model_pipeline is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Model not loaded"
+            detail="Model not loaded",
         )
 
     if not payload.instances:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="instances cannot be empty"
+            detail="instances cannot be empty",
         )
 
     try:
         df_input = pd.DataFrame(payload.instances)
         raw_predictions = model_pipeline.predict(df_input)
-        predictions = [str(p) for p in raw_predictions]  # convert to string for JSON serialization
+        predictions = [str(p) for p in raw_predictions]
+        request_mode = (payload.mode or "live").lower()
 
-    # Logging dei metadati isolato: un eventuale problema di I/O non blocca la risposta
-        try:
-            log_inference_batch(payload.instances, predictions)
-        except Exception as log_err:
-            print(f"WARNING: metadata logging failed: {log_err}")
+        # Logging dei metadati isolato e attivo solo in modalita live
+        if request_mode == "live":
+            try:
+                log_inference_batch(payload.instances, predictions)
+            except Exception as log_err:
+                print(f"WARNING: metadata logging failed: {log_err}")
 
         return BatchInferenceResponse(classifications=predictions)
 
@@ -116,3 +119,21 @@ def classify_flights(payload: BatchInferenceRequest) -> BatchInferenceResponse:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"data processing error: {str(e)}",
         )
+
+
+@app.post("/labels", tags=["Monitoring"], status_code=status.HTTP_200_OK)
+def receive_labels(payload: Dict[str, Any]) -> Dict[str, str]:
+    """Receive ground-truth arrival delay labels from the evaluation server."""
+    request_mode = str(payload.get("mode", "live")).lower()
+
+    if request_mode == "live":
+        try:
+            log_labels_payload(payload)
+        except Exception as log_err:
+            print(f"WARNING: labels logging failed: {log_err}")
+    else:
+        print(
+            f"SANDBOX /labels received (ignored by live monitoring). Keys: {list(payload.keys())}"
+        )
+
+    return {"status": "received", "mode": request_mode}
