@@ -2,11 +2,9 @@
 run-name: "CD: ${{ github.event.workflow_run.head_commit.message || github.ref_name }}"
 
 on:
-  push:
-    branches: [ "**" ]
-  pull_request:
-    branches: [ "main", "feat/api-docker"]
-
+  workflow_run:
+    workflows: ["1. Continuous Integration - Test, Build & Push Images"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
