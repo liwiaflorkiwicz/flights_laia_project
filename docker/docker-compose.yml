@@ -22,7 +22,7 @@ services:
     environment:
       - MLFLOW_TRACKING_URI=http://10.17.0.190:5050
       - MODEL_URI=models:/flight-delay-model/latest
-      - DISABLE_INFERENCE_LOGGING=true 
+      - DISABLE_INFERENCE_LOGGING=true
     profiles:
       - staging
 
