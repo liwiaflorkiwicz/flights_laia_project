@@ -24,9 +24,10 @@ env:
 jobs:
   deliver-to-staging:
     runs-on: self-hosted    # VM2
-    # only for successful CI runs triggered by a push (PR runs do not push images)
     if: >-
-        github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
 
     steps:
       - name: Checkout repository code
@@ -53,7 +54,7 @@ jobs:
           docker compose -f docker/docker-compose.yml --profile training run --rm trainer \
             --config configs/train.yaml \
             --max-train-rows 100000 \
-            --run-name "CD-${{ github.sha }}"
+            --run-name "CD-${{ github.event.workflow_run.head_sha || github.sha }}"
 
       # test API Staging on port 8001
       - name: Start Staging API container (port 8001)
@@ -78,37 +79,60 @@ jobs:
           done
 
           echo "Testing /classify endpoint on Staging..."
-          curl -sf -X POST http://localhost:8001/classify \
+          RESPONSE=$(curl -sf -X POST http://localhost:8001/classify \
             -H "Content-Type: application/json" \
             -d '{
-              "YEAR": 2023,
-              "MONTH": 10,
-              "DAY_OF_MONTH": 15,
-              "DAY_OF_WEEK": 7,
-              "FL_DATE": "2023-10-15",
-              "OP_UNIQUE_CARRIER": "AA",
-              "ORIGIN": "JFK",
-              "ORIGIN_STATE_NM": "New York",
-              "DEST": "LAX",
-              "DEST_STATE_NM": "California",
-              "CRS_DEP_TIME": 830,
-              "DEP_TIME_BLK": "0800-0859",
-              "CRS_ARR_TIME": 1145,
-              "CRS_ELAPSED_TIME": 315.0,
-              "DISTANCE": 2475.0
-            }'
+              "instances": [
+                {
+                  "YEAR": 2023,
+                  "MONTH": 10,
+                  "DAY_OF_MONTH": 15,
+                  "DAY_OF_WEEK": 7,
+                  "FL_DATE": "2023-10-15",
+                  "OP_UNIQUE_CARRIER": "AA",
+                  "ORIGIN": "JFK",
+                  "ORIGIN_STATE_NM": "New York",
+                  "DEST": "LAX",
+                  "DEST_STATE_NM": "California",
+                  "CRS_DEP_TIME": 830,
+                  "DEP_TIME_BLK": "0800-0859",
+                  "CRS_ARR_TIME": 1145,
+                  "CRS_ELAPSED_TIME": 315.0,
+                  "DISTANCE": 2475.0
+                },
+                {
+                  "YEAR": 2023,
+                  "MONTH": 10,
+                  "DAY_OF_MONTH": 16,
+                  "DAY_OF_WEEK": 1,
+                  "FL_DATE": "2023-10-16",
+                  "OP_UNIQUE_CARRIER": "DL",
+                  "ORIGIN": "LAX",
+                  "ORIGIN_STATE_NM": "California",
+                  "DEST": "JFK",
+                  "DEST_STATE_NM": "New York",
+                  "CRS_DEP_TIME": 1400,
+                  "DEP_TIME_BLK": "1400-1459",
+                  "CRS_ARR_TIME": 2230,
+                  "CRS_ELAPSED_TIME": 330.0,
+                  "DISTANCE": 2475.0
+                }
+              ]
+            }')
+          echo "Staging /classify response: $RESPONSE"
+          echo "$RESPONSE" | grep -q '"classifications"'
 
       - name: Stop and remove Staging API container
         if: always()
         run: |
-            docker compose -f docker/docker-compose.yml --profile staging down
+          docker compose -f docker/docker-compose.yml --profile staging rm -sf api-staging
 
       # Promotion to MLflow
       - name: Promote model to @staging in MLflow
         run: |
           docker run --rm --entrypoint python \
             -e MLFLOW_TRACKING_URI=http://10.17.0.190:5050 \
-            ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-serving:${IMAGE_TAG:-latest} -c '
+            ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-serving:${IMAGE_TAG} -c '
           import mlflow
           from mlflow.tracking import MlflowClient
 
@@ -120,7 +144,7 @@ jobs:
           print(f"Promoted flight-delay-model version {latest_version} to @staging")
           '
 
-      # :staging do GHCR
+      # :staging to GHCR
       - name: Tag and push Serving image as :staging
         run: |
           IMAGE_BASE="ghcr.io/${{ github.repository_owner }}/flights_laia_project/flights-serving"
@@ -131,4 +155,4 @@ jobs:
       - name: Clean up dangling Docker images
         if: always()
         run: |
-            docker image prune -f
+          docker image prune -f
