@@ -120,7 +120,7 @@ artifacts:
 mlflow:
   enabled: true
   tracking_uri: "http://10.17.0.190:5050"
-  experiment_name: flight-delay-severity
+  experiment_name: flight-delay-severity-v2
   registered_model_name: flight-delay-model
   register_model: true
   model_stage: Staging

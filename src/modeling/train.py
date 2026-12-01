@@ -210,7 +210,7 @@ def log_to_mlflow(
         "MLFLOW_TRACKING_URI",
         mlflow_cfg.get("tracking_uri", "http://10.17.0.190:5050")
     ))
-    mlflow.set_experiment(mlflow_cfg.get("experiment_name", "flight-delay-severity"))
+    mlflow.set_experiment(mlflow_cfg.get("experiment_name", "flight-delay-severity-v2"))
 
     with mlflow.start_run(run_name=run_name):
         mlflow.log_params(flatten_params("model_", cfg["model"]["params"]))
