@@ -1108,11 +1108,11 @@
               },
               {
                 "color": "orange",
-                "value": 0.6
+                "value": 0.3
               },
               {
                 "color": "green",
-                "value": 0.72
+                "value": 0.35
               }
             ]
           },
@@ -1122,7 +1122,7 @@
       },
       "gridPos": {
         "h": 7,
-        "w": 6,
+        "w": 4,
         "x": 0,
         "y": 31
       },
@@ -1155,7 +1155,7 @@
           "refId": "A"
         }
       ],
-      "title": "Global Macro-F1 (Alert < 0.60)",
+      "title": "Global Macro-F1 (Alert < 0.30)",
       "type": "gauge"
     },
     {
@@ -1181,11 +1181,11 @@
               },
               {
                 "color": "orange",
-                "value": 0.65
+                "value": 0.6
               },
               {
                 "color": "green",
-                "value": 0.78
+                "value": 0.7
               }
             ]
           },
@@ -1195,8 +1195,8 @@
       },
       "gridPos": {
         "h": 7,
-        "w": 6,
-        "x": 6,
+        "w": 4,
+        "x": 4,
         "y": 31
       },
       "id": 18,
@@ -1239,6 +1239,81 @@
       "fieldConfig": {
         "defaults": {
           "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 3,
+          "mappings": [],
+          "max": 0.25,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.09
+              },
+              {
+                "color": "red",
+                "value": 0.12
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 4,
+        "x": 8,
+        "y": 31
+      },
+      "id": 25,
+      "options": {
+        "displayMode": "gradient",
+        "minVizHeight": 16,
+        "minVizWidth": 8,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "flight_subgroup_f1_gap",
+          "instant": true,
+          "legendFormat": "{{subgroup_type}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Subgroup F1 Gap (Alert > 0.12)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
             "mode": "palette-classic"
           },
           "custom": {
@@ -1272,7 +1347,7 @@
               },
               {
                 "color": "green",
-                "value": 0.6
+                "value": 0.3
               }
             ]
           },
@@ -1352,11 +1427,11 @@
               },
               {
                 "color": "orange",
-                "value": 0.5
+                "value": 0.25
               },
               {
                 "color": "green",
-                "value": 0.65
+                "value": 0.3
               }
             ]
           },
@@ -1403,7 +1478,7 @@
           "refId": "A"
         }
       ],
-      "title": "Subgroup Macro-F1 — Operating Airlines (Alert < 0.50)",
+      "title": "Subgroup Macro-F1 — Operating Airlines (Alert < 0.25)",
       "type": "bargauge"
     },
     {
@@ -1427,11 +1502,11 @@
               },
               {
                 "color": "orange",
-                "value": 0.5
+                "value": 0.25
               },
               {
                 "color": "green",
-                "value": 0.65
+                "value": 0.3
               }
             ]
           },
@@ -1478,7 +1553,7 @@
           "refId": "A"
         }
       ],
-      "title": "Subgroup Macro-F1 — Origin Airports (Alert < 0.50)",
+      "title": "Subgroup Macro-F1 — Origin Airports (Alert < 0.25)",
       "type": "bargauge"
     },
     {
@@ -1561,7 +1636,7 @@
           "editorMode": "code",
           "expr": "flight_feature_drift_psi",
           "instant": true,
-          "legendFormat": "{{feature_name}}",
+          "legendFormat": "{{feature}}",
           "range": false,
           "refId": "A"
         }
@@ -1654,7 +1729,7 @@
           },
           "editorMode": "code",
           "expr": "flight_feature_drift_psi",
-          "legendFormat": "{{feature_name}}",
+          "legendFormat": "{{feature}}",
           "range": true,
           "refId": "A"
         }
@@ -1697,6 +1772,6 @@
   "timezone": "browser",
   "title": "Flight Delay Severity — MLOps Monitoring",
   "uid": "flight-delay-mlops-v1",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }
