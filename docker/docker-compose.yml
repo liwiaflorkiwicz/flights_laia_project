@@ -93,8 +93,7 @@ services:
       - PSI_THRESHOLD=0.25
       - CHECK_INTERVAL_SEC=60
       - METRICS_PORT=8002
-      # Opzionale: decommenta se monti una baseline Parquet (es. da DVC)
-      # - REFERENCE_DATA_PATH=/app/reference/baseline.parquet
+      - NUMERICAL_FEATURES=DISTANCE,CRS_ELAPSED_TIME,CRS_DEP_TIME,CRS_ARR_TIME
     volumes:
       - inference_logs:/app/logs:ro
       # - ../data/raw:/app/reference:ro

@@ -9,6 +9,14 @@ groups:
         annotations:
           summary: "Endpoint flight_api_prod non raggiungibile"
 
+      - alert: DriftMonitorDown
+        expr: up{job="flight_drift_monitor"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker flight_drift_monitor non raggiungibile"
+
       - alert: FlightModelNotLoaded
         expr: flight_model_loaded == 0
         for: 1m
@@ -26,20 +34,28 @@ groups:
           summary: "Latenza p95 su /classify superiore a 1.5s"
 
       - alert: GlobalPerformanceDegradation
-        expr: flight_model_macro_f1 < 0.60 and flight_model_macro_f1 > 0
+        expr: flight_model_macro_f1 < 0.30 and flight_model_macro_f1 > 0
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "Macro-F1 globale sotto soglia (0.60)"
+          summary: "Macro-F1 globale sotto soglia 0.30 (valore attuale: {{ $value | printf \"%.3f\" }})"
 
       - alert: SubgroupPerformanceDegradation
-        expr: flight_subgroup_f1 < 0.50 and flight_subgroup_f1 > 0
+        expr: flight_subgroup_f1 < 0.25 and flight_subgroup_f1 > 0
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Degradazione su sottogruppo {{ $labels.subgroup_type }}={{ $labels.subgroup_value }}"
+          summary: "F1 sotto 0.25 su {{ $labels.subgroup_type }}={{ $labels.subgroup_value }} (valore: {{ $value | printf \"%.3f\" }})"
+
+      - alert: SubgroupFairnessGapHigh
+        expr: flight_subgroup_f1_gap > 0.12
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gap F1 elevato (> 0.12) sui sottogruppi {{ $labels.subgroup_type }} (valore: {{ $value | printf \"%.3f\" }})"
 
       - alert: FeatureDataDriftDetected
         expr: flight_feature_drift_psi > 0.25
@@ -47,4 +63,4 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Drift significativo (PSI > 0.25) sulla feature {{ $labels.feature_name }}"
+          summary: "Drift significativo (PSI > 0.25) sulla feature {{ $labels.feature }} (PSI: {{ $value | printf \"%.3f\" }})"
