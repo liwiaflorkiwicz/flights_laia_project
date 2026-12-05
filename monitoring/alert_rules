@@ -1,0 +1,50 @@
+groups:
+  - name: flight_mlops_alerts
+    rules:
+      - alert: FlightAPIDown
+        expr: up{job="flight_api_prod"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Endpoint flight_api_prod non raggiungibile"
+
+      - alert: FlightModelNotLoaded
+        expr: flight_model_loaded == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Modello ML non caricato in memoria su flight_api_prod"
+
+      - alert: HighInferenceLatency
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{handler="/classify"}[5m])) by (le)) > 1.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latenza p95 su /classify superiore a 1.5s"
+
+      - alert: GlobalPerformanceDegradation
+        expr: flight_model_macro_f1 < 0.60 and flight_model_macro_f1 > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Macro-F1 globale sotto soglia (0.60)"
+
+      - alert: SubgroupPerformanceDegradation
+        expr: flight_subgroup_f1 < 0.50 and flight_subgroup_f1 > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Degradazione su sottogruppo {{ $labels.subgroup_type }}={{ $labels.subgroup_value }}"
+
+      - alert: FeatureDataDriftDetected
+        expr: flight_feature_drift_psi > 0.25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Drift significativo (PSI > 0.25) sulla feature {{ $labels.feature_name }}"

@@ -38,3 +38,7 @@ httpx>=0.27.0
 # -- Other
 bcrypt==5.0.0
 sshfs==2026.8.0
+
+# --- Monitoring ---
+prometheus-client>=0.20.0
+prometheus-fastapi-instrumentator>=7.0.0

@@ -12,6 +12,9 @@ from fastapi.responses import RedirectResponse
 
 from src.api.schemas import BatchInferenceRequest, BatchInferenceResponse
 from src.monitoring.logger import log_inference_batch, log_labels_payload
+import time
+from prometheus_fastapi_instrumentator import Instrumentator
+from src.monitoring.metrics import (MODEL_LOADED, LABELS_BATCHES_RECEIVED, record_live_predictions,)
 
 # paths and variables
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +26,7 @@ LOCAL_MODEL_PATH = os.getenv("LOCAL_MODEL_PATH")  # only for CI testing
 
 model_pipeline = None
 load_error = None
-
+MODEL_LOADED.set(0) # stato iniziale prima del caricamento
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -45,12 +48,16 @@ async def lifespan(app: FastAPI):
             print(f"MODEL LOADED FROM MLFLOW ({MODEL_URI}): {type(model_pipeline)}")
 
         load_error = None
+        MODEL_LOADED.set(1)  # modello caricato correttamente
     except Exception as e:
         model_pipeline = None
         load_error = repr(e)
+        MODEL_LOADED.set(0)
         print(f"MODEL LOADING FAILED: {load_error}")
 
     yield
+
+    MODEL_LOADED.set(0)
 
     # memory cleaning
     model_pipeline = None
@@ -61,6 +68,11 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+Instrumentator(
+    should_group_status_codes=False,
+    excluded_handlers=["/metrics"],
+).instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 
 @app.get("/health")
@@ -86,6 +98,7 @@ def root_redirect():
     status_code=status.HTTP_200_OK,
 )
 def classify_flights(payload: BatchInferenceRequest) -> BatchInferenceResponse:
+
     """Predict delay severity classes for a batch of flight records."""
     if model_pipeline is None:
         raise HTTPException(
@@ -100,17 +113,23 @@ def classify_flights(payload: BatchInferenceRequest) -> BatchInferenceResponse:
         )
 
     try:
+        start_time = time.perf_counter()
         df_input = pd.DataFrame(payload.instances)
         raw_predictions = model_pipeline.predict(df_input)
+        latency_ms = round ((time.perf_counter() - start_time) * 1000, 2)
         predictions = [str(p) for p in raw_predictions]
         request_mode = (payload.mode or "live").lower()
 
         # Logging dei metadati isolato e attivo solo in modalita live
         if request_mode == "live":
             try:
-                log_inference_batch(payload.instances, predictions)
+                log_inference_batch(payload.instances, predictions, latency_ms = latency_ms)
             except Exception as log_err:
                 print(f"WARNING: metadata logging failed: {log_err}")
+            try:
+                record_live_predictions(payload.instances, predictions)
+            except Exception as metric_err:
+                print(f"WARNING: prometheus metrics failed: {metric_err}")
 
         return BatchInferenceResponse(classifications=predictions)
 
@@ -131,6 +150,11 @@ def receive_labels(payload: Dict[str, Any]) -> Dict[str, str]:
             log_labels_payload(payload)
         except Exception as log_err:
             print(f"WARNING: labels logging failed: {log_err}")
+
+        try:
+            LABELS_BATCHES_RECEIVED.inc()
+        except Exception as metric_err:
+            print(f"WARNING: labels metric failed: {metric_err}")
     else:
         print(
             f"SANDBOX /labels received (ignored by live monitoring). Keys: {list(payload.keys())}"

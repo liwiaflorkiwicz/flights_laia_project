@@ -40,5 +40,43 @@ services:
     volumes:
       - inference_logs:/app/logs
 
+  # 3: Prometheus (Metric scraping & Alert rules)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: flight_prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus
+    profiles:
+      - monitoring
+
+  # 4: Grafana (Dashboards & Visualization)
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: flight_grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=cambia_questa_password
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    profiles:
+      - monitoring
+
 volumes:
   inference_logs:
+  prometheus_data:
+  grafana_data:
