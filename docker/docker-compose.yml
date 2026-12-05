@@ -74,6 +74,32 @@ services:
       - prometheus
     profiles:
       - monitoring
+  
+  # 5: Drift & Subgroup F1 Exporter
+  drift-monitor:
+    build:
+      context: ../monitoring/drift_worker
+      dockerfile: Dockerfile
+    container_name: flight_drift_monitor
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      - INFERENCE_LOG_DIR=/app/logs
+      - EVAL_WINDOW_SIZE=100000
+      - DRIFT_WINDOW_SIZE=50000
+      - MIN_SUBGROUP_SIZE=100
+      - TOP_N_SUBGROUPS=20
+      - PSI_THRESHOLD=0.25
+      - CHECK_INTERVAL_SEC=60
+      - METRICS_PORT=8002
+      # Opzionale: decommenta se monti una baseline Parquet (es. da DVC)
+      # - REFERENCE_DATA_PATH=/app/reference/baseline.parquet
+    volumes:
+      - inference_logs:/app/logs:ro
+      # - ../data/raw:/app/reference:ro
+    profiles:
+      - monitoring
 
 volumes:
   inference_logs:
