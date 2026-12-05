@@ -382,3 +382,163 @@ def compute_and_publish_drift(ref_df: pd.DataFrame | None, curr_df: pd.DataFrame
         if col not in ref_df.columns or col not in curr_df.columns:
             continue
         psi_val = psi_numerical(ref_df[col], curr_df[col])
+        ref_num = pd.to_numeric(ref_df[col], errors="coerce").dropna()
+        curr_num = pd.to_numeric(curr_df[col], errors="coerce").dropna()
+        p_val = float(ks_2samp(ref_num, curr_num).pvalue) if len(ref_num) and len(curr_num) else 1.0
+        drifted = int(not np.isnan(psi_val) and psi_val >= PSI_THRESHOLD)
+
+        if not np.isnan(psi_val):
+            psi_vals[col] = psi_val
+        ks_vals[col] = p_val
+        flags[col] = drifted
+        report[col] = {
+            "psi": round(psi_val, 5) if not np.isnan(psi_val) else None,
+            "ks_pvalue": round(p_val, 5),
+            "drift": bool(drifted),
+        }
+
+    for col in CATEGORICAL_FEATURES:
+        if col not in ref_df.columns or col not in curr_df.columns:
+            continue
+        psi_val = psi_categorical(ref_df[col], curr_df[col])
+        drifted = int(not np.isnan(psi_val) and psi_val >= PSI_THRESHOLD)
+
+        if not np.isnan(psi_val):
+            psi_vals[col] = psi_val
+        flags[col] = drifted
+        report[col] = {
+            "psi": round(psi_val, 5) if not np.isnan(psi_val) else None,
+            "drift": bool(drifted),
+        }
+
+    G_PSI.clear()
+    G_KS_PVALUE.clear()
+    G_DRIFT_FLAG.clear()
+    for feat, val in psi_vals.items():
+        G_PSI.labels(feature=feat).set(val)
+    for feat, val in ks_vals.items():
+        G_KS_PVALUE.labels(feature=feat).set(val)
+    for feat, val in flags.items():
+        G_DRIFT_FLAG.labels(feature=feat).set(val)
+
+    return report
+
+
+def compute_and_publish_performance(eval_rows: list[tuple]) -> dict:
+    if not eval_rows:
+        logger.warning("Nessuna coppia (predizione, ground_truth) matchata.")
+        return {}
+
+    y_true = [r[0] for r in eval_rows]
+    y_pred = [r[1] for r in eval_rows]
+
+    macro_f1 = float(f1_score(y_true, y_pred, average=F1_AVERAGE, zero_division=0))
+    acc = float(accuracy_score(y_true, y_pred))
+
+    subgroup_f1_out: dict[tuple[str, str], float] = {}
+    subgroup_sup_out: dict[tuple[str, str], int] = {}
+    subgroup_gap_out: dict[str, float] = {}
+    report: dict[str, Any] = {
+        "samples": len(eval_rows),
+        "macro_f1": round(macro_f1, 5),
+        "accuracy": round(acc, 5),
+        "subgroups": {},
+    }
+
+    for idx, col in enumerate(SUBGROUP_COLS, start=2):
+        counts = Counter(r[idx] for r in eval_rows)
+        eligible = [
+            (val, cnt) for val, cnt in counts.most_common() if cnt >= MIN_SUBGROUP_SIZE
+        ][:TOP_N_SUBGROUPS]
+        eligible_set = {val for val, _ in eligible}
+
+        buckets_true: dict[str, list[str]] = {val: [] for val in eligible_set}
+        buckets_pred: dict[str, list[str]] = {val: [] for val in eligible_set}
+        for r in eval_rows:
+            gval = r[idx]
+            if gval in eligible_set:
+                buckets_true[gval].append(r[0])
+                buckets_pred[gval].append(r[1])
+
+        col_scores: dict[str, dict[str, Any]] = {}
+        for gval, cnt in eligible:
+            score = float(
+                f1_score(buckets_true[gval], buckets_pred[gval], average=F1_AVERAGE, zero_division=0)
+            )
+            subgroup_f1_out[(col, gval)] = score
+            subgroup_sup_out[(col, gval)] = cnt
+            col_scores[gval] = {"f1": round(score, 5), "support": cnt}
+
+        if len(col_scores) >= 2:
+            vals = [v["f1"] for v in col_scores.values()]
+            gap = round(max(vals) - min(vals), 5)
+        else:
+            gap = 0.0
+
+        subgroup_gap_out[col] = gap
+        report["subgroups"][col] = {"gap": gap, "groups": col_scores}
+
+    G_MACRO_F1.set(macro_f1)
+    G_ACCURACY.set(acc)
+    G_EVAL_SAMPLES.set(len(eval_rows))
+
+    G_SUBGROUP_F1.clear()
+    G_SUBGROUP_SUPPORT.clear()
+    G_SUBGROUP_F1_GAP.clear()
+    for (col, gval), score in subgroup_f1_out.items():
+        G_SUBGROUP_F1.labels(subgroup_type=col, subgroup_value=gval).set(score)
+    for (col, gval), cnt in subgroup_sup_out.items():
+        G_SUBGROUP_SUPPORT.labels(subgroup_type=col, subgroup_value=gval).set(cnt)
+    for col, gap in subgroup_gap_out.items():
+        G_SUBGROUP_F1_GAP.labels(subgroup_type=col).set(gap)
+
+    return report
+
+
+def file_signature(path: Path) -> tuple[int, int]:
+    if not path.exists():
+        return (0, 0)
+    st = path.stat()
+    return (st.st_size, st.st_mtime_ns)
+
+
+def main() -> None:
+    start_http_server(METRICS_PORT)
+    logger.info("Drift & Subgroup F1 Exporter avviato su :%d/metrics", METRICS_PORT)
+
+    external_ref = load_external_reference(REFERENCE_DATA_PATH)
+    last_sig: tuple[tuple[int, int], tuple[int, int]] | None = None
+
+    while True:
+        try:
+            sig = (file_signature(INFERENCE_FILE), file_signature(GT_FILE))
+            if not INFERENCE_FILE.exists():
+                logger.warning("In attesa di %s...", INFERENCE_FILE)
+            elif sig == last_sig:
+                logger.debug("Nessuna modifica ai file di log, salto il ricalcolo.")
+            else:
+                t0 = time.perf_counter()
+                gt_batches = load_ground_truth_batches(GT_FILE)
+                eval_rows, self_ref_df, curr_df = stream_and_match(
+                    INFERENCE_FILE, gt_batches, need_self_baseline=(external_ref is None)
+                )
+                ref_df = external_ref if external_ref is not None else self_ref_df
+
+                drift_report = compute_and_publish_drift(ref_df, curr_df)
+                perf_report = compute_and_publish_performance(eval_rows)
+                G_LAST_RUN.set(time.time())
+                last_sig = sig
+
+                logger.info(
+                    "Ciclo completato in %.2fs | %s",
+                    time.perf_counter() - t0,
+                    json.dumps({"performance": perf_report, "drift": drift_report}),
+                )
+        except Exception:
+            logger.exception("Errore durante il ciclo di monitoraggio")
+
+        time.sleep(CHECK_INTERVAL_SEC)
+
+
+if __name__ == "__main__":
+    main()
