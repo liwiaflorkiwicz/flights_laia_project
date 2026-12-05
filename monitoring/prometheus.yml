@@ -10,6 +10,10 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["api:8000"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: "flight_model_(macro_f1|accuracy)|flight_subgroup_f1|flight_feature_drift_psi"
+        action: drop
   
   - job_name: "flight_drift_monitor"
     scrape_interval: 30s
