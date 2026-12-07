@@ -34,7 +34,7 @@ services:
       - "8001:8000"
     environment:
       - MLFLOW_TRACKING_URI=http://10.17.0.190:5050
-      - MODEL_URI=${STAGING_MODEL_URI:-models:/flight-delay-model/latest}
+      - MODEL_URI=${STAGING_MODEL_URI:-models:/flight-delay-model@staging}
       - DISABLE_INFERENCE_LOGGING=true
     profiles:
       - staging
@@ -48,7 +48,7 @@ services:
       - "8080:8000"
     environment:
       - MLFLOW_TRACKING_URI=http://10.17.0.190:5050
-      - MODEL_URI=models:/flight-delay-model@staging
+      - MODEL_URI=models:/flight-delay-model@production
       - INFERENCE_LOG_DIR=/app/logs
     volumes:
       - inference_logs:/app/logs
