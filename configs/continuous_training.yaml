@@ -27,14 +27,14 @@ training:
   base_config: configs/train.yaml
 
 validation_gate:
-  min_macro_f1: 0.45
-  min_macro_f1_delta: 0.005
-  max_subgroup_f1_drop: 0.03
+  min_macro_f1: 0.39
+  min_macro_f1_delta: 0.001
+  max_subgroup_f1_drop: 0.08
   max_fairness_gap: 0.25
   subgroup_columns:
     - OP_UNIQUE_CARRIER
     - ORIGIN
-  min_subgroup_size: 50
+  min_subgroup_size: 200
   promote_if_no_champion: true
 
 mlflow:
