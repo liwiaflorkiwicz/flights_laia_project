@@ -535,7 +535,7 @@ def main() -> None:
                 logger.info(
                     "Ciclo completato in %.2fs | %s",
                     time.perf_counter() - t0,
-                    json.dumps({"performance": perf_report, "drift": drift_report}),
+                    json.dumps({"performance": perf_report, "drift": drift_report, "ct_event": ct_event}),
                 )
         except Exception:
             logger.exception("Errore durante il ciclo di monitoraggio")
