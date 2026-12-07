@@ -1,0 +1,49 @@
+data:
+  historical_path: data/processed/flights_2022_2023.parquet
+  logs_dir: /app/logs
+  requests_file: inference_requests.jsonl
+  labels_file: ground_truth_labels.jsonl
+  work_dir: data/ct
+  target: DELAY_SEVERITY
+  labels:
+    - on_time
+    - moderate_delay
+    - severe_delay
+  exclude_sandbox: true
+  # Soglie minime per avviare il retraining (scavalcabili con --force)
+  min_live_samples: 500
+  min_new_samples: 200
+  # Finestra storica e bilanciamento temporale
+  max_historical_rows: 1500000
+  historical_recent_only: true
+  live_sample_weight: 3.0
+  # Split temporale sui dati live (ordinati cronologicamente):
+  # primi (1 - val - test) in train insieme allo storico, poi val (early stopping),
+  # infine test (hold-out piu' recente per il confronto Champion vs Challenger).
+  live_val_fraction: 0.20
+  live_test_fraction: 0.25
+
+training:
+  base_config: configs/train.yaml
+
+validation_gate:
+  min_macro_f1: 0.45
+  min_macro_f1_delta: 0.005
+  max_subgroup_f1_drop: 0.03
+  max_fairness_gap: 0.25
+  subgroup_columns:
+    - OP_UNIQUE_CARRIER
+    - ORIGIN
+  min_subgroup_size: 50
+  promote_if_no_champion: true
+
+mlflow:
+  tracking_uri: http://10.17.0.190:5050
+  experiment_name: flight-delay-continuous-training
+  registered_model_name: flight-delay-model
+  champion_alias: staging
+  promote_alias: staging
+  challenger_alias: challenger
+
+trigger:
+  cooldown_minutes: 60

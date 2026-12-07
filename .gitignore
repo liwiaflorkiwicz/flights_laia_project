@@ -6,3 +6,6 @@ mlruns/
 mlflow.db
 #models/*.joblib
 /data/logs/
+
+.env
+docker/.env

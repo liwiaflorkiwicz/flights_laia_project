@@ -13,6 +13,7 @@ import pyarrow.dataset as ds
 from prometheus_client import Gauge, start_http_server
 from scipy.stats import ks_2samp
 from sklearn.metrics import accuracy_score, f1_score
+from ct_trigger import CTTriggerController
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -508,6 +509,7 @@ def main() -> None:
 
     external_ref = load_external_reference(REFERENCE_DATA_PATH)
     last_sig: tuple[tuple[int, int], tuple[int, int]] | None = None
+    ct_trigger = CTTriggerController.from_env()
 
     while True:
         try:
@@ -527,6 +529,7 @@ def main() -> None:
                 drift_report = compute_and_publish_drift(ref_df, curr_df)
                 perf_report = compute_and_publish_performance(eval_rows)
                 G_LAST_RUN.set(time.time())
+                ct_event = ct_trigger.evaluate_and_trigger(drift_report, perf_report)
                 last_sig = sig
 
                 logger.info(

@@ -1,0 +1,241 @@
+name: 4. Continuous Training - Retrain, Validate & Promote
+run-name: "CT (${{ github.event_name }}): ${{ github.event.client_payload.reason || inputs.trigger_reason || 'scheduled' }}"
+
+on:
+  schedule:
+    # Ogni lunedì alle 03:00 UTC
+    - cron: "0 3 * * 1"
+  repository_dispatch:
+    types: [ct-drift-trigger]
+  workflow_dispatch:
+    inputs:
+      trigger_reason:
+        description: "Motivo del retraining"
+        required: false
+        default: "manual"
+        type: string
+      force:
+        description: "Ignora cooldown e soglia minima nuovi campioni (--force)"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Addestra e valuta senza promuovere né aggiornare lo stato (--dry-run)"
+        required: false
+        default: false
+        type: boolean
+      max_historical_rows:
+        description: "Override max righe storiche (vuoto = default YAML, 0 = solo live)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: continuous-training
+  cancel-in-progress: false
+
+jobs:
+  continuous-training:
+    runs-on: self-hosted  # VM2
+
+    steps:
+      - name: Checkout repository code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull Trainer and Serving images
+        run: |
+          docker compose -f docker/docker-compose.yml --profile ct pull ct
+          docker compose -f docker/docker-compose.yml pull api
+
+      - name: Resolve CT trigger parameters
+        id: params
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_REASON: ${{ github.event.client_payload.reason }}
+          INPUT_REASON: ${{ inputs.trigger_reason }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MAX_HIST: ${{ inputs.max_historical_rows }}
+        run: |
+          EXTRA_ARGS=""
+          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
+            REASON="${DISPATCH_REASON:-drift_trigger}"
+          elif [ "$EVENT_NAME" = "schedule" ]; then
+            REASON="scheduled"
+          else
+            REASON="${INPUT_REASON:-manual}"
+            if [ "$INPUT_FORCE" = "true" ]; then
+              EXTRA_ARGS="$EXTRA_ARGS --force"
+            fi
+            if [ "$INPUT_DRY_RUN" = "true" ]; then
+              EXTRA_ARGS="$EXTRA_ARGS --dry-run"
+            fi
+            if [ -n "$INPUT_MAX_HIST" ]; then
+              EXTRA_ARGS="$EXTRA_ARGS --max-historical-rows $INPUT_MAX_HIST"
+            fi
+          fi
+          echo "reason=$REASON" >> "$GITHUB_OUTPUT"
+          echo "extra_args=$EXTRA_ARGS" >> "$GITHUB_OUTPUT"
+
+      - name: Run Continuous Training pipeline
+        run: |
+          docker compose -f docker/docker-compose.yml --profile ct run --rm ct \
+            --config configs/continuous_training.yaml \
+            --logs-dir /app/logs \
+            --work-dir /app/ct_work \
+            --trigger-reason "${{ steps.params.outputs.reason }}" \
+            ${{ steps.params.outputs.extra_args }}
+
+      - name: Parse CT report and write Job Summary
+        id: ct_outcome
+        run: |
+          OUT=$(docker compose -f docker/docker-compose.yml --profile ct run --rm \
+            --entrypoint python ct -c '
+          import json
+          from pathlib import Path
+
+          work = Path("/app/ct_work")
+          report_file = work / "ct_report.json"
+          if not report_file.exists():
+              candidates = sorted(
+                  [p for p in work.glob("*report*.json") if p.is_file()],
+                  key=lambda p: p.stat().st_mtime,
+                  reverse=True,
+              )
+              if not candidates:
+                  raise FileNotFoundError(f"Nessun report CT trovato in {work}")
+              report_file = candidates[0]
+
+          data = json.loads(report_file.read_text(encoding="utf-8"))
+          gate = data.get("validation_gate") or {}
+          mlf = data.get("mlflow") or {}
+          champ = data.get("champion") or {}
+
+          print(f"status={data.get(\"status\", \"unknown\")}")
+          print(f"skip_reason={data.get(\"skip_reason\") or \"\"}")
+          print(f"approved={str(bool(gate.get(\"approved\", False))).lower()}")
+          print(f"challenger_f1={gate.get(\"challenger_macro_f1\", \"\")}")
+          print(f"champion_f1={gate.get(\"champion_macro_f1\", \"\")}")
+          print(f"challenger_version={mlf.get(\"challenger_version\") or \"\"}")
+          print(f"champion_version={champ.get(\"version\") or mlf.get(\"champion_version\") or \"\"}")
+          print(f"run_id={mlf.get(\"run_id\") or \"\"}")
+          ')
+          echo "$OUT"
+          echo "$OUT" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Continuous Training Outcome"
+            echo ""
+            echo "| Campo | Valore |"
+            echo "|---|---|"
+            echo "$OUT" | while IFS='=' read -r k v; do
+              [ -n "$k" ] && echo "| \`$k\` | \`${v:-n/a}\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start Staging API to validate promoted @staging model
+        if: steps.ct_outcome.outputs.status == 'promoted'
+        env:
+          IMAGE_TAG: staging
+          STAGING_MODEL_URI: models:/flight-delay-model@staging
+        run: |
+          docker compose -f docker/docker-compose.yml --profile staging up -d --force-recreate api-staging
+
+      - name: Run Staging smoke tests on promoted model
+        id: staging_smoke
+        if: steps.ct_outcome.outputs.status == 'promoted'
+        run: |
+          echo "Waiting for Staging API to load @staging model from MLflow..."
+          for i in {1..30}; do
+            if curl -sf http://localhost:8001/health | grep -q '"model_loaded":"True"'; then
+              echo "Staging API healthy with newly promoted model!"
+              break
+            fi
+            if [ $i -eq 30 ]; then
+              echo "Staging API failed to become healthy!"
+              docker logs flight_api_staging
+              exit 1
+            fi
+            sleep 5
+          done
+
+          RESPONSE=$(curl -sf -X POST http://localhost:8001/classify \
+            -H "Content-Type: application/json" \
+            -d '{
+              "instances": [
+                {
+                  "YEAR": 2023,
+                  "MONTH": 10,
+                  "DAY_OF_MONTH": 15,
+                  "DAY_OF_WEEK": 7,
+                  "FL_DATE": "2023-10-15",
+                  "OP_UNIQUE_CARRIER": "AA",
+                  "ORIGIN": "JFK",
+                  "ORIGIN_STATE_NM": "New York",
+                  "DEST": "LAX",
+                  "DEST_STATE_NM": "California",
+                  "CRS_DEP_TIME": 830,
+                  "DEP_TIME_BLK": "0800-0859",
+                  "CRS_ARR_TIME": 1145,
+                  "CRS_ELAPSED_TIME": 315.0,
+                  "DISTANCE": 2475.0
+                }
+              ]
+            }')
+          echo "Staging /classify response: $RESPONSE"
+          echo "$RESPONSE" | grep -q '"classifications"'
+
+      - name: Rollback @staging alias if Staging smoke tests failed
+        if: >-
+          failure() &&
+          steps.ct_outcome.outputs.status == 'promoted' &&
+          steps.ct_outcome.outputs.champion_version != ''
+        env:
+          CHAMPION_VERSION: ${{ steps.ct_outcome.outputs.champion_version }}
+        run: |
+          docker run --rm --entrypoint python \
+            -e MLFLOW_TRACKING_URI=http://10.17.0.190:5050 \
+            -e CHAMPION_VERSION="$CHAMPION_VERSION" \
+            ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-serving:staging -c '
+          import os, mlflow
+          from mlflow.tracking import MlflowClient
+
+          mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
+          client = MlflowClient()
+          v = os.environ["CHAMPION_VERSION"]
+          client.set_registered_model_alias("flight-delay-model", "staging", str(v))
+          print(f"Rolled back flight-delay-model @staging to champion version {v}")
+          '
+
+      - name: Stop and remove Staging API container
+        if: always() && steps.ct_outcome.outputs.status == 'promoted'
+        run: |
+          docker compose -f docker/docker-compose.yml --profile staging rm -sf api-staging
+
+      - name: Restart Production API with newly promoted model
+        if: success() && steps.ct_outcome.outputs.status == 'promoted'
+        run: |
+          docker compose -f docker/docker-compose.yml up -d --force-recreate api
+          for i in {1..30}; do
+            curl -sf http://localhost:8080/health | grep -q '"model_loaded":"True"' && exit 0
+            sleep 5
+          done
+          docker logs flight_api_prod
+          exit 1
+
+      - name: Clean up dangling Docker images
+        if: always()
+        run: |
+          docker image prune -f
