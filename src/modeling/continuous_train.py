@@ -350,7 +350,11 @@ def train_challenger_pipeline(
 
     early_stopping_rounds = int(model_cfg.get("early_stopping_rounds", 100))
     eval_metric = model_cfg.get("eval_metric", "macro_f1")
-    metric_argument = macro_f1_eval if eval_metric == "macro_f1" else eval_metric
+    if eval_metric == "macro_f1":
+        metric_argument = macro_f1_eval
+        model_params["metric"] = "None"
+    else:
+        metric_argument = eval_metric
 
     classifier = LGBMClassifier(**model_params)
     classifier.fit(
@@ -360,7 +364,7 @@ def train_challenger_pipeline(
         eval_set=[(X_val, y_val)],
         eval_metric=metric_argument,
         callbacks=[
-            lgb.early_stopping(early_stopping_rounds, verbose=False),
+            lgb.early_stopping(early_stopping_rounds,first_metric_only=True, verbose=False),
             lgb.log_evaluation(period=100),
         ],
     )

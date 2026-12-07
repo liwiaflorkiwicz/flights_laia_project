@@ -444,7 +444,11 @@ def main() -> None:
     print(f"Class weights (power={weight_power}): {class_weights}")
     early_stopping_rounds = int(cfg["model"].get("early_stopping_rounds", 100))
     eval_metric = cfg["model"].get("eval_metric", "macro_f1")
-    metric_argument = macro_f1_eval if eval_metric == "macro_f1" else eval_metric
+    if eval_metric == "macro_f1":
+        metric_argument = macro_f1_eval
+        model_params["metric"] = "None"
+    else:
+        metric_argument = eval_metric
 
     classifier = LGBMClassifier(**model_params, class_weight=class_weights)
     print(f"Training LightGBM (early stopping on validation {eval_metric}) ...")
@@ -454,7 +458,7 @@ def main() -> None:
         eval_set=[(X_val, y_val)],
         eval_metric=metric_argument,
         callbacks=[
-            lgb.early_stopping(early_stopping_rounds, verbose=False),
+            lgb.early_stopping(early_stopping_rounds, first_metric_only=True, verbose=False),
             lgb.log_evaluation(period=100),
         ],
     )
