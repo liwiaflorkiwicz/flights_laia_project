@@ -123,14 +123,25 @@ jobs:
           mlf = data.get("mlflow") or {}
           champ = data.get("champion") or {}
 
-          print(f"status={data.get(\"status\", \"unknown\")}")
-          print(f"skip_reason={data.get(\"skip_reason\") or \"\"}")
-          print(f"approved={str(bool(gate.get(\"approved\", False))).lower()}")
-          print(f"challenger_f1={gate.get(\"challenger_macro_f1\", \"\")}")
-          print(f"champion_f1={gate.get(\"champion_macro_f1\", \"\")}")
-          print(f"challenger_version={mlf.get(\"challenger_version\") or \"\"}")
-          print(f"champion_version={champ.get(\"version\") or mlf.get(\"champion_version\") or \"\"}")
-          print(f"run_id={mlf.get(\"run_id\") or \"\"}")
+          status = data.get("status") or "unknown"
+          skip_reason = data.get("skip_reason") or ""
+          approved = str(bool(gate.get("approved", False))).lower()
+          c_f1 = gate.get("challenger_macro_f1")
+          ch_f1 = gate.get("champion_macro_f1")
+          challenger_f1 = "" if c_f1 is None else c_f1
+          champion_f1 = "" if ch_f1 is None else ch_f1
+          challenger_version = mlf.get("challenger_version") or ""
+          champion_version = champ.get("version") or mlf.get("champion_version") or ""
+          run_id = mlf.get("run_id") or ""
+
+          print(f"status={status}")
+          print(f"skip_reason={skip_reason}")
+          print(f"approved={approved}")
+          print(f"challenger_f1={challenger_f1}")
+          print(f"champion_f1={champion_f1}")
+          print(f"challenger_version={challenger_version}")
+          print(f"champion_version={champion_version}")
+          print(f"run_id={run_id}")
           ')
           echo "$OUT"
           echo "$OUT" >> "$GITHUB_OUTPUT"
