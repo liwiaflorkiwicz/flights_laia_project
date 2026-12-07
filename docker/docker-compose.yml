@@ -1,5 +1,5 @@
 services:
-  # 1: Training container
+  # 1: Training container (CD)
   trainer:
     image: ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-trainer:${IMAGE_TAG:-latest}
     container_name: flight_trainer_job
@@ -7,12 +7,26 @@ services:
       - MLFLOW_TRACKING_URI=http://10.17.0.190:5050   # VM1
     volumes:
       - ~/.ssh:/root/.ssh:ro
-      #- ./data:/app/data
       - ~/.dvc/cache:/app/.dvc/cache
     profiles:
       - training
 
-  # 2.0 Staging Api (smoke tests)
+  # 1.1: Continuous Training container (CT)
+  ct:
+    image: ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-trainer:${IMAGE_TAG:-latest}
+    container_name: flight_ct_job
+    entrypoint: ["/ct_entrypoint.sh"]
+    environment:
+      - MLFLOW_TRACKING_URI=http://10.17.0.190:5050   # VM1
+    volumes:
+      - ~/.ssh:/root/.ssh:ro
+      - ~/.dvc/cache:/app/.dvc/cache
+      - inference_logs:/app/logs:ro
+      - ct_work:/app/ct_work
+    profiles:
+      - ct
+
+  # 2.0 Staging API (smoke tests)
   api-staging:
     image: ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-serving:${IMAGE_TAG:-latest}
     container_name: flight_api_staging
@@ -20,7 +34,7 @@ services:
       - "8001:8000"
     environment:
       - MLFLOW_TRACKING_URI=http://10.17.0.190:5050
-      - MODEL_URI=models:/flight-delay-model/latest
+      - MODEL_URI=${STAGING_MODEL_URI:-models:/flight-delay-model/latest}
       - DISABLE_INFERENCE_LOGGING=true
     profiles:
       - staging
@@ -74,8 +88,8 @@ services:
       - prometheus
     profiles:
       - monitoring
-  
-  # 5: Drift & Subgroup F1 Exporter
+
+  # 5: Drift & Subgroup F1 Exporter + CT Trigger
   drift-monitor:
     build:
       context: ../monitoring/drift_worker
@@ -94,13 +108,23 @@ services:
       - CHECK_INTERVAL_SEC=60
       - METRICS_PORT=8002
       - NUMERICAL_FEATURES=DISTANCE,CRS_ELAPSED_TIME,CRS_DEP_TIME,CRS_ARR_TIME
+      # Continuous Training auto-trigger (opt-in via .env)
+      - CT_TRIGGER_ENABLED=${CT_TRIGGER_ENABLED:-false}
+      - CT_GITHUB_REPO=${CT_GITHUB_REPO:-}
+      - CT_GITHUB_TOKEN=${CT_GITHUB_TOKEN:-}
+      - CT_F1_THRESHOLD=0.30
+      - CT_SUBGROUP_GAP_THRESHOLD=0.12
+      - CT_MIN_DRIFTED_FEATURES=1
+      - CT_MIN_EVAL_SAMPLES=500
+      - CT_CONSECUTIVE_BREACHES=3
+      - CT_COOLDOWN_SEC=21600
     volumes:
       - inference_logs:/app/logs:ro
-      # - ../data/raw:/app/reference:ro
     profiles:
       - monitoring
 
 volumes:
   inference_logs:
+  ct_work:
   prometheus_data:
   grafana_data:
