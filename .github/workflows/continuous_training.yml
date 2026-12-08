@@ -3,8 +3,8 @@ run-name: "CT (${{ github.event_name }}): ${{ github.event.client_payload.reason
 
 on:
   schedule:
-    # Ogni lunedì alle 03:00 UTC
-    - cron: "0 3 * * 1"
+    # Ogni giorno alle 03:00 UTC
+    - cron: "0 3 * * *"
   repository_dispatch:
     types: [ct-drift-trigger]
   workflow_dispatch:
@@ -234,6 +234,27 @@ jobs:
         if: always() && steps.ct_outcome.outputs.status == 'promoted'
         run: |
           docker compose -f docker/docker-compose.yml --profile staging rm -sf api-staging
+
+      - name: Promote model to @production in MLflow
+        if: >-
+          success() &&
+          steps.ct_outcome.outputs.status == 'promoted' &&
+          steps.ct_outcome.outputs.challenger_version != ''
+        env:
+          CHALLENGER_VERSION: ${{ steps.ct_outcome.outputs.challenger_version }}
+        run: |
+          docker run --rm --entrypoint python \
+            -e MLFLOW_TRACKING_URI=http://10.17.0.190:5050 \
+            -e CHALLENGER_VERSION="$CHALLENGER_VERSION" \
+            ghcr.io/liwiaflorkiwicz/flights_laia_project/flights-serving:latest -c '
+          import os
+          from mlflow.tracking import MlflowClient
+
+          client = MlflowClient(tracking_uri=os.environ["MLFLOW_TRACKING_URI"])
+          v = os.environ["CHALLENGER_VERSION"]
+          client.set_registered_model_alias("flight-delay-model", "production", str(v))
+          print(f"Promoted flight-delay-model version {v} to @production")
+          '
 
       - name: Restart Production API with newly promoted model
         if: success() && steps.ct_outcome.outputs.status == 'promoted'

@@ -3,7 +3,7 @@ data:
   logs_dir: /app/logs
   requests_file: inference_requests.jsonl
   labels_file: ground_truth_labels.jsonl
-  work_dir: data/ct
+  work_dir: /app/ct_work
   target: DELAY_SEVERITY
   labels:
     - on_time
