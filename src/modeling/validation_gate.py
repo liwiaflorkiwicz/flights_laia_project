@@ -22,11 +22,19 @@ class GateConfig:
     subgroup_columns: tuple[str, ...] = ("OP_UNIQUE_CARRIER", "ORIGIN")
     min_subgroup_size: int = 50
     promote_if_no_champion: bool = True
+    max_accuracy_drop: float | None = None
+    min_on_time_recall: float | None = None
+    max_severe_delay_pred_share: float | None = None
 
     @classmethod
     def from_mapping(cls, cfg: Mapping[str, Any] | "GateConfig") -> "GateConfig":
         if isinstance(cfg, cls):
             return cfg
+
+        def _opt_float(key: str, default: float | None) -> float | None:
+            val = cfg.get(key, default)
+            return None if val is None else float(val)
+
         return cls(
             min_macro_f1=float(cfg.get("min_macro_f1", cls.min_macro_f1)),
             min_macro_f1_delta=float(cfg.get("min_macro_f1_delta", cls.min_macro_f1_delta)),
@@ -36,6 +44,11 @@ class GateConfig:
             min_subgroup_size=int(cfg.get("min_subgroup_size", cls.min_subgroup_size)),
             promote_if_no_champion=bool(
                 cfg.get("promote_if_no_champion", cls.promote_if_no_champion)
+            ),
+            max_accuracy_drop=_opt_float("max_accuracy_drop", cls.max_accuracy_drop),
+            min_on_time_recall=_opt_float("min_on_time_recall", cls.min_on_time_recall),
+            max_severe_delay_pred_share=_opt_float(
+                "max_severe_delay_pred_share", cls.max_severe_delay_pred_share
             ),
         )
 
@@ -68,6 +81,7 @@ def evaluate_validation_gate(
     *,
     champion_metrics: Mapping[str, Any] | None = None,
     champion_subgroups: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+    challenger_pred_shares: Mapping[str, float] | None = None,
     config: Mapping[str, Any] | GateConfig | None = None,
 ) -> GateDecision:
     """Run all validation-gate checks and return a structured decision."""
@@ -201,6 +215,66 @@ def evaluate_validation_gate(
         "evaluated": champion_subgroups is not None,
         "columns": regression_details,
     }
+
+    # 5. Accuracy regression check against Champion
+    if (
+        gate_cfg.max_accuracy_drop is not None
+        and champion_metrics is not None
+        and "accuracy" in challenger_metrics
+        and "accuracy" in champion_metrics
+    ):
+        chal_acc = float(challenger_metrics["accuracy"])
+        champ_acc = float(champion_metrics["accuracy"])
+        acc_drop = champ_acc - chal_acc
+        acc_ok = acc_drop <= gate_cfg.max_accuracy_drop + _EPS
+        checks["accuracy_regression"] = {
+            "passed": acc_ok,
+            "challenger_accuracy": round(chal_acc, 6),
+            "champion_accuracy": round(champ_acc, 6),
+            "drop": round(acc_drop, 6),
+            "threshold": gate_cfg.max_accuracy_drop,
+        }
+        if not acc_ok:
+            failed_checks.append(
+                f"max_accuracy_drop (drop={acc_drop:.4f} > {gate_cfg.max_accuracy_drop:.4f})"
+            )
+
+    # 6. Minimum on_time recall floor
+    if gate_cfg.min_on_time_recall is not None:
+        on_time_recall = (
+            challenger_metrics.get("per_class", {}).get("on_time", {}).get("recall")
+        )
+        if on_time_recall is not None:
+            on_time_recall = float(on_time_recall)
+            recall_ok = on_time_recall + _EPS >= gate_cfg.min_on_time_recall
+            checks["min_on_time_recall"] = {
+                "passed": recall_ok,
+                "value": round(on_time_recall, 6),
+                "threshold": gate_cfg.min_on_time_recall,
+            }
+            if not recall_ok:
+                failed_checks.append(
+                    f"min_on_time_recall ({on_time_recall:.4f} < {gate_cfg.min_on_time_recall:.4f})"
+                )
+
+    # 7. Prediction balance guardrail (prevent severe_delay collapse)
+    if (
+        gate_cfg.max_severe_delay_pred_share is not None
+        and challenger_pred_shares is not None
+        and "severe_delay" in challenger_pred_shares
+    ):
+        sev_share = float(challenger_pred_shares["severe_delay"])
+        share_ok = sev_share <= gate_cfg.max_severe_delay_pred_share + _EPS
+        checks["prediction_balance"] = {
+            "passed": share_ok,
+            "severe_delay_share": round(sev_share, 6),
+            "threshold": gate_cfg.max_severe_delay_pred_share,
+            "shares": {k: round(float(v), 6) for k, v in challenger_pred_shares.items()},
+        }
+        if not share_ok:
+            failed_checks.append(
+                f"max_severe_delay_pred_share ({sev_share:.4f} > {gate_cfg.max_severe_delay_pred_share:.4f})"
+            )
 
     approved = len(failed_checks) == 0
     reason = (

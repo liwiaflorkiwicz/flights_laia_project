@@ -28,10 +28,9 @@ features:
   # cyclical encodings) is deliberately excluded. With only 2022-2023 data
   # it encodes the weather of those specific months and caused severe
   # over-prediction of delays on future months (see reports/feature_ablation.json).
-  # Day-of-month and day-of-week are kept: they capture holidays/weekly
-  # patterns without tying the model to a particular year.
+  # Only day-of-week is kept: day-of-month caused severe overfitting on
+  # specific calendar days during continuous training over short live windows.
   numeric:
-    - day_of_month
     - day_of_week
     - is_weekend
     - dow_sin

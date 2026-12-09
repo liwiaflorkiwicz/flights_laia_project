@@ -15,8 +15,8 @@ data:
   min_new_samples: 200
   # Finestra storica e bilanciamento temporale
   max_historical_rows: 1500000
-  historical_recent_only: true
-  live_sample_weight: 3.0
+  historical_recent_only: false
+  live_sample_weight: 1.5
   # Split temporale sui dati live (ordinati cronologicamente):
   # primi (1 - val - test) in train insieme allo storico, poi val (early stopping),
   # infine test (hold-out piu' recente per il confronto Champion vs Challenger).
@@ -31,6 +31,9 @@ validation_gate:
   min_macro_f1_delta: 0.001
   max_subgroup_f1_drop: 0.08
   max_fairness_gap: 0.25
+  max_accuracy_drop: 0.05
+  min_on_time_recall: 0.70
+  max_severe_delay_pred_share: 0.30
   subgroup_columns:
     - OP_UNIQUE_CARRIER
     - ORIGIN

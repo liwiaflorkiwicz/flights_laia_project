@@ -825,11 +825,17 @@ def run_continuous_training(
         )
 
     # 7. Validation Gate
+    pred_arr = np.asarray(challenger_pred_test, dtype=str)
+    challenger_pred_shares = {
+        lbl: (float(np.mean(pred_arr == lbl)) if len(pred_arr) > 0 else 0.0)
+        for lbl in labels
+    }
     decision = evaluate_validation_gate(
         challenger_metrics=challenger_metrics,
         challenger_subgroups=challenger_subgroups,
         champion_metrics=champion_metrics,
         champion_subgroups=champion_subgroups,
+        challenger_pred_shares=challenger_pred_shares,
         config=gate_cfg,
     )
 
