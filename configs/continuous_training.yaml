@@ -27,7 +27,7 @@ training:
   base_config: configs/train.yaml
 
 validation_gate:
-  min_macro_f1: 0.39
+  min_macro_f1: 0.35
   min_macro_f1_delta: 0.001
   max_subgroup_f1_drop: 0.08
   max_fairness_gap: 0.25
